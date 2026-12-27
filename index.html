@@ -28,6 +28,8 @@
   <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
   <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
   <symbol id="check" viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6"/></symbol>
+  <symbol id="vault" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+  <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
 </svg>
 <div id="world" data-ga-world-surface><img id="backdrop" alt="" /></div>
 <div id="app-shell">
@@ -130,6 +132,8 @@
     <div id="end-weak" class="end-weak"></div>
     <div class="end-actions">
       <button id="end-retry" class="audio-btn primary" type="button" data-ga-ui="restart">New Shift</button>
+      <button id="end-drill-weak" class="audio-btn accent end-weak-btn" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#target"/></svg><span>Drill Weak Traps</span></button>
+      <button id="end-save-vault" class="audio-btn secondary end-vault-btn" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#vault"/></svg><span>Save to Vault</span></button>
       <button id="end-copy" class="audio-btn secondary end-copy-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy for Obsidian</span></button>
       <button id="end-guide" class="audio-btn secondary" type="button">Review Soundboard</button>
     </div>

@@ -56,21 +56,25 @@
     return out;
   }
 
-  function buildRound(S, waveIdx, rng) {
-    const pack = getPack(S.lang);
-    const waveId = WAVE_ORDER[waveIdx % WAVE_ORDER.length];
-    const pool = (pack.items && pack.items[waveId]) || FALLBACK_ITEMS[waveId];
-    const weaknesses = S.weaknesses || {};
-
-    // Weighted selection: items whose trap or id has higher miss weight resurface more often
-    const weighted = [];
-    for (const item of pool) {
-      const w = 1 + Math.min(4, Number(weaknesses[item.id] || 0) + Number(weaknesses[item.trap] || 0));
-      const penalty = S.lastItemId === item.id ? 0 : 1;
-      const copies = Math.max(1, penalty ? w : 1);
-      for (let c = 0; c < copies; c++) weighted.push(item);
+  function collectWeakPool(lang, weaknesses, packOverride) {
+    const pack = packOverride || getPack(lang);
+    const wMap = weaknesses || {};
+    const matches = [];
+    for (let wIdx = 0; wIdx < WAVE_ORDER.length; wIdx++) {
+      const waveId = WAVE_ORDER[wIdx];
+      const pool = (pack.items && pack.items[waveId]) || FALLBACK_ITEMS[waveId] || [];
+      for (const item of pool) {
+        if (!item) continue;
+        const itemW = Number(wMap[item.id] || 0);
+        const trapW = item.trap ? Number(wMap[item.trap] || 0) : 0;
+        const weight = itemW * 2 + trapW;
+        if (weight > 0) matches.push({ item, waveIdx: wIdx, waveId, weight });
+      }
     }
-    const item = weighted[rng.int(0, weighted.length - 1)] || pool[0];
+    return matches;
+  }
+
+  function buildRoundFromItem(S, item, waveIdx, waveId, rng) {
     S.lastItemId = item.id;
 
     if (waveId === 'forge' && !S.envChoiceOnly) {
@@ -109,6 +113,41 @@
     };
   }
 
+  function buildRound(S, waveIdx, rng) {
+    if (S.drillMode === 'weak') {
+      const active = collectWeakPool(S.lang, S.weaknesses);
+      const candidates = active.length ? active : (Array.isArray(S.drillPool) ? S.drillPool : []);
+      if (candidates.length) {
+        const distinct = candidates.filter((e) => e.item.id !== S.lastItemId);
+        const pickFrom = distinct.length ? distinct : candidates;
+        const weighted = [];
+        for (const entry of pickFrom) {
+          const copies = Math.max(1, Math.min(6, 1 + Number(entry.weight || 1)));
+          for (let c = 0; c < copies; c++) weighted.push(entry);
+        }
+        const chosen = weighted[rng.int(0, weighted.length - 1)] || pickFrom[0];
+        S.waveIdx = chosen.waveIdx;
+        return buildRoundFromItem(S, chosen.item, chosen.waveIdx, chosen.waveId, rng);
+      }
+    }
+
+    const pack = getPack(S.lang);
+    const waveId = WAVE_ORDER[waveIdx % WAVE_ORDER.length];
+    const pool = (pack.items && pack.items[waveId]) || FALLBACK_ITEMS[waveId];
+    const weaknesses = S.weaknesses || {};
+
+    // Weighted selection: items whose trap or id has higher miss weight resurface more often
+    const weighted = [];
+    for (const item of pool) {
+      const w = 1 + Math.min(4, Number(weaknesses[item.id] || 0) + Number(weaknesses[item.trap] || 0));
+      const penalty = S.lastItemId === item.id ? 0 : 1;
+      const copies = Math.max(1, penalty ? w : 1);
+      for (let c = 0; c < copies; c++) weighted.push(item);
+    }
+    const item = weighted[rng.int(0, weighted.length - 1)] || pool[0];
+    return buildRoundFromItem(S, item, waveIdx, waveId, rng);
+  }
+
   function makeSimpleRng(seedVal) {
     let s = (Number(seedVal) || 1) >>> 0;
     return {
@@ -142,12 +181,17 @@
   window.GAME_RULES = {
     init(seed, t) {
       const lang = (typeof root.__PINYIN_LANG__ === 'string' && root.__PINYIN_LANG__) || 'zh-CN';
-      const lockedWave = (typeof root.__PINYIN_WAVE__ === 'number') ? root.__PINYIN_WAVE__ : -1;
       const weaknesses = (root.__PINYIN_WEAKNESS__ && typeof root.__PINYIN_WEAKNESS__ === 'object') ? { ...root.__PINYIN_WEAKNESS__ } : {};
+      const wantWeak = root.__PINYIN_DRILL__ === 'weak';
+      const drillPool = wantWeak ? collectWeakPool(lang, weaknesses) : [];
+      const drillMode = wantWeak && drillPool.length > 0 ? 'weak' : '';
+      const lockedWave = drillMode === 'weak' ? -1 : ((typeof root.__PINYIN_WAVE__ === 'number') ? root.__PINYIN_WAVE__ : -1);
       const prngStart = ((seed || 1) ^ (t ? t.int(1, 999999) : 1337)) >>> 0;
       const S = {
         lang,
         lockedWave,
+        drillMode,
+        drillPool,
         weaknesses,
         envChoiceOnly: false,
         turn: 0,
@@ -157,7 +201,7 @@
         shiftMisses: [],
         maxAttempts: 24,
         decoded: 0,
-        goal: lockedWave >= 0 ? 6 : 12,
+        goal: (lockedWave >= 0 || drillMode === 'weak') ? 6 : 12,
         perWave: 2,
         integrity: 4,
         integrityMax: 4,
@@ -264,6 +308,16 @@
         if (S.streak > S.bestStreak) S.bestStreak = S.streak;
         S.score += 100 + Math.min(50, (S.streak - 1) * 10);
         S.waveMastery[S.waveIdx] = (S.waveMastery[S.waveIdx] || 0) + 1;
+        if (S.weaknesses) {
+          if (S.weaknesses[r.item.id]) {
+            S.weaknesses[r.item.id] = Math.max(0, S.weaknesses[r.item.id] - 1);
+            if (S.weaknesses[r.item.id] === 0) delete S.weaknesses[r.item.id];
+          }
+          if (r.item.trap && S.weaknesses[r.item.trap]) {
+            S.weaknesses[r.item.trap] = Math.max(0, S.weaknesses[r.item.trap] - 1);
+            if (S.weaknesses[r.item.trap] === 0) delete S.weaknesses[r.item.trap];
+          }
+        }
         S.lastOutcome = 'hit';
         S.operatorLine = S.streak >= 3 ? 'operator.streak' : 'operator.hit';
         S.events.push({ kind: 'hit', at: a.at || 'desk', tone: r.item.tone, py: r.item.py });
@@ -371,6 +425,8 @@
         S.maxAttempts = spec.maxTurns || 18;
         S.envChoiceOnly = true;
         S.lockedWave = -1;
+        S.drillMode = '';
+        S.drillPool = [];
         advanceRound(S);
       },
       verify(S) {
@@ -418,6 +474,21 @@
     return item ? formatItemLabel(item) : key;
   };
 
+  // Summarize queued weaknesses for Weak Traps Drill badges & CTAs.
+  window.GAME_RULES.countWeakItems = (weaknesses, pack) => {
+    const activePack = pack || getPack('zh-CN');
+    const pool = collectWeakPool(activePack.lang || 'zh-CN', weaknesses || {}, activePack);
+    const itemIndex = buildItemIndex(activePack);
+    let itemCount = 0;
+    let trapCount = 0;
+    for (const [k, v] of Object.entries(weaknesses || {})) {
+      if (Number(v || 0) <= 0) continue;
+      if (itemIndex[k]) itemCount += 1;
+      else trapCount += 1;
+    }
+    return { itemCount, trapCount, totalKeys: itemCount + trapCount, matchingItems: pool.length };
+  };
+
   // One Obsidian Markdown block for a practice log. Not part of pure rules: date may be passed in.
   window.GAME_RULES.formatObsidianSummary = (S, pack, opts = {}) => {
     const activePack = pack || getPack(S.lang);
@@ -426,12 +497,14 @@
     const langLabel = isThai ? 'Thai' : 'Mandarin';
     const gameTitle = isThai ? 'Thai Signal: Thai' : 'Pinyin Signal: Mandarin';
     const waves = activePack.waves || [];
-    const scope = S.lockedWave >= 0
-      ? (() => {
-          const wm = waves[S.lockedWave];
-          return wm ? `Wave ${wm.num}: ${wm.title}` : `Wave ${S.lockedWave + 1}`;
-        })()
-      : 'Full 6-Wave Shift';
+    const scope = S.drillMode === 'weak'
+      ? 'Weak Traps Drill'
+      : S.lockedWave >= 0
+        ? (() => {
+            const wm = waves[S.lockedWave];
+            return wm ? `Wave ${wm.num}: ${wm.title}` : `Wave ${S.lockedWave + 1}`;
+          })()
+        : 'Full 6-Wave Shift';
     const status = window.GAME_RULES.status(S);
     const outcome = status === 'won' ? 'Shift Cleared' : status === 'lost' ? 'Signal Lost' : 'In Progress';
     const attempts = Math.max(0, Number(S.attempts || 0));

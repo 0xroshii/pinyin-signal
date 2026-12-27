@@ -16,6 +16,7 @@
   }
   let activeLang = parseLangParam(params.get('lang'));
   let lockedWave = -1; // -1 = full 6-wave campaign, 0..5 = specific wave
+  let drillMode = params.get('mode') === 'weak' ? 'weak' : '';
   let activeSbTab = 'tones';
   let lastOpener = null;
   let pulseKind = 'idle';
@@ -110,6 +111,8 @@
     endStats: document.getElementById('end-stats'),
     endWeak: document.getElementById('end-weak'),
     endRetry: document.getElementById('end-retry'),
+    endDrillWeak: document.getElementById('end-drill-weak'),
+    endSaveVault: document.getElementById('end-save-vault'),
     endCopy: document.getElementById('end-copy'),
     endCopyFallback: document.getElementById('end-copy-fallback'),
     endGuide: document.getElementById('end-guide'),
@@ -183,7 +186,8 @@
   // Push language + wave + weakness into globals read by GAME_RULES.init()
   function syncRuleBootGlobals() {
     window.__PINYIN_LANG__ = activeLang;
-    window.__PINYIN_WAVE__ = lockedWave;
+    window.__PINYIN_WAVE__ = drillMode === 'weak' ? -1 : lockedWave;
+    window.__PINYIN_DRILL__ = drillMode;
     window.__PINYIN_WEAKNESS__ = loadWeakness();
   }
 
@@ -333,11 +337,14 @@
     const pack = getPack();
     const frag = document.createDocumentFragment();
 
+    const weakStats = window.GAME_RULES.countWeakItems(loadWeakness(), pack);
+    const inWeakDrill = drillMode === 'weak';
+
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
-    allBtn.className = 'wave-pill' + (lockedWave === -1 ? ' active' : '');
+    allBtn.className = 'wave-pill' + (!inWeakDrill && lockedWave === -1 ? ' active' : '');
     allBtn.dataset.wave = '-1';
-    allBtn.setAttribute('aria-pressed', String(lockedWave === -1));
+    allBtn.setAttribute('aria-pressed', String(!inWeakDrill && lockedWave === -1));
     allBtn.innerHTML = '<span>All<span class="wave-name"> waves</span></span>';
     frag.appendChild(allBtn);
 
@@ -345,15 +352,26 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'wave-pill';
-      if (lockedWave === idx) b.classList.add('active');
-      if (lockedWave === -1 && S.waveIdx === idx) b.classList.add('current');
+      if (!inWeakDrill && lockedWave === idx) b.classList.add('active');
+      if (!inWeakDrill && lockedWave === -1 && S.waveIdx === idx) b.classList.add('current');
       b.dataset.wave = String(idx);
       const m = (savedProgress.waveMastery[idx] || 0);
       b.setAttribute('aria-label', w.short);
-      b.setAttribute('aria-pressed', String(lockedWave === idx));
+      b.setAttribute('aria-pressed', String(!inWeakDrill && lockedWave === idx));
       b.innerHTML = `<span class="wave-num">${w.num}</span><span class="wave-name">${w.short.slice(3)}</span>` + (m > 0 ? `<span class="w-count">${m}</span>` : '');
       frag.appendChild(b);
     });
+
+    if (weakStats.matchingItems > 0 || inWeakDrill) {
+      const wb = document.createElement('button');
+      wb.type = 'button';
+      wb.className = 'wave-pill weak-pill' + (inWeakDrill ? ' active' : '');
+      wb.dataset.wave = 'weak';
+      wb.setAttribute('aria-label', `Drill weak traps (${weakStats.matchingItems})`);
+      wb.setAttribute('aria-pressed', String(inWeakDrill));
+      wb.innerHTML = `<span class="wave-num">!</span><span class="wave-name">Weak</span>` + (weakStats.matchingItems > 0 ? `<span class="w-count">${weakStats.matchingItems}</span>` : '');
+      frag.appendChild(wb);
+    }
     el.waveBar.replaceChildren(frag);
   }
 
@@ -456,7 +474,131 @@
   }
 
   let shiftRecorded = false;
+  let shiftEntryId = '';
+  let shiftVaultState = 'idle'; // 'idle' | 'saving' | 'saved' | 'queued'
   let copyResetTimer = 0;
+  const VAULT_API_URL = './api/practice-log';
+  const PENDING_VAULT_KEY = 'pinyinSignal:v1:pendingVaultLogs';
+  const vaultApiSupported = location.protocol !== 'file:' && (
+    location.pathname.includes('/games/')
+    || location.hostname.endsWith('.ts.net')
+    || location.hostname === '127.0.0.1'
+    || location.hostname === 'localhost'
+  );
+
+  function localIsoDate() {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  function readPendingVaultLogs() {
+    const list = readJson(PENDING_VAULT_KEY, []);
+    return Array.isArray(list) ? list : [];
+  }
+  function writePendingVaultLogs(list) {
+    writeJson(PENDING_VAULT_KEY, list.slice(-25));
+  }
+
+  function renderVaultButton() {
+    if (!el.endSaveVault) return;
+    el.endSaveVault.hidden = !vaultApiSupported;
+    el.endSaveVault.classList.remove('saved', 'queued');
+    el.endSaveVault.disabled = shiftVaultState === 'saving' || shiftVaultState === 'saved';
+    if (shiftVaultState === 'saving') {
+      el.endSaveVault.innerHTML = icon('vault') + `<span>${t('action.savingVault')}</span>`;
+    } else if (shiftVaultState === 'saved') {
+      el.endSaveVault.classList.add('saved');
+      el.endSaveVault.innerHTML = icon('check') + `<span>${t('action.savedVault')}</span>`;
+    } else if (shiftVaultState === 'queued') {
+      el.endSaveVault.classList.add('queued');
+      el.endSaveVault.innerHTML = icon('vault') + `<span>${t('action.queuedVault')}</span>`;
+    } else {
+      el.endSaveVault.innerHTML = icon('vault') + `<span>${t('action.saveVault')}</span>`;
+    }
+  }
+
+  async function postVaultEntry(payload) {
+    const res = await fetch(VAULT_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    return { ok: res.ok && !!(data && data.ok), status: res.status, data };
+  }
+
+  async function flushPendingVaultLogs() {
+    if (!vaultApiSupported || !navigator.onLine) return;
+    const pending = readPendingVaultLogs();
+    if (!pending.length) return;
+    const remaining = [];
+    let synced = 0;
+    for (const item of pending) {
+      try {
+        const out = await postVaultEntry(item);
+        if (out.ok) synced += 1;
+        else if (out.status >= 500) remaining.push(item);
+      } catch (_) {
+        remaining.push(item);
+      }
+    }
+    writePendingVaultLogs(remaining);
+    if (synced > 0) {
+      toast(`Synced ${synced} queued shift${synced === 1 ? '' : 's'} to Obsidian Vault!`);
+      if (shiftVaultState === 'queued' && !remaining.some((x) => x.entryId === shiftEntryId)) {
+        shiftVaultState = 'saved';
+        renderVaultButton();
+      }
+    }
+  }
+
+  async function saveToObsidianVault() {
+    const S = K.api.state();
+    if (!S || !el.endSaveVault || shiftVaultState === 'saving' || shiftVaultState === 'saved') return;
+    if (!shiftEntryId) {
+      shiftEntryId = `pinyin-signal:${activeLang}:${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+    const date = localIsoDate();
+    const markdown = window.GAME_RULES.formatObsidianSummary(S, getPack(), {
+      date,
+      weaknesses: loadWeakness(),
+      progress: savedProgress
+    });
+    const payload = { game: 'pinyin-signal', lang: activeLang, date, entryId: shiftEntryId, markdown };
+    shiftVaultState = 'saving';
+    renderVaultButton();
+    AUDIO.playSfx('click');
+    try {
+      const out = await postVaultEntry(payload);
+      if (out.ok) {
+        const remaining = readPendingVaultLogs().filter((x) => x.entryId !== shiftEntryId);
+        writePendingVaultLogs(remaining);
+        shiftVaultState = 'saved';
+        renderVaultButton();
+        const fname = (out.data && out.data.file) || 'Practice Log.md';
+        toast(out.data && out.data.duplicate ? `Already logged in ${fname}` : `Saved to ${fname}!`);
+        return;
+      }
+      if (out.status === 404 || out.status === 405) {
+        shiftVaultState = 'idle';
+        renderVaultButton();
+        toast('Vault endpoint unavailable here — copying for Obsidian instead.');
+        copyObsidianSummary();
+        return;
+      }
+      throw new Error(`HTTP ${out.status}`);
+    } catch (_) {
+      const pending = readPendingVaultLogs().filter((x) => x.entryId !== shiftEntryId);
+      pending.push(payload);
+      writePendingVaultLogs(pending);
+      shiftVaultState = 'queued';
+      renderVaultButton();
+      toast('Offline — queued for Obsidian Vault auto-sync!');
+    }
+  }
 
   function resetCopyButton() {
     if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = 0; }
@@ -524,10 +666,17 @@
       <span class="stat-chip">Score: ${S.score}</span>
       <span class="stat-chip">Best Streak: ${S.bestStreak}</span>
     `;
-    const weakEntries = Object.entries(loadWeakness()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const weakMap = loadWeakness();
+    const weakStats = window.GAME_RULES.countWeakItems(weakMap, pack);
+    const weakEntries = Object.entries(weakMap).sort((a, b) => b[1] - a[1]).slice(0, 4);
     el.endWeak.textContent = weakEntries.length
       ? `Queued for review: ${weakEntries.map(([k, n]) => `${window.GAME_RULES.resolveWeakLabel(k, pack)} (${n}x)`).join(', ')}`
       : 'Zero weak traps logged — clean acoustic sweep!';
+    if (el.endDrillWeak) {
+      el.endDrillWeak.hidden = weakStats.matchingItems <= 0;
+      el.endDrillWeak.innerHTML = icon('target') + `<span>${t('action.drillWeak')} (${weakStats.matchingItems})</span>`;
+    }
+    renderVaultButton();
     if (el.endCopyFallback) el.endCopyFallback.hidden = true;
     resetCopyButton();
   }
@@ -558,7 +707,7 @@
     el.integrityPips.innerHTML = pipsHtml;
     el.warning.hidden = !(S.integrity <= 1 && status === 'playing');
 
-    el.waveBadge.textContent = `Wave ${waveMeta.num}`;
+    el.waveBadge.textContent = S.drillMode === 'weak' ? 'WEAK DRILL' : `Wave ${waveMeta.num}`;
     el.waveTitle.textContent = waveMeta.title;
     el.goal.textContent = S.lastOutcome ? t(S.operatorLine) : t('goal.start', { goal: S.goal });
 
@@ -644,6 +793,11 @@
 
   function restartGame(newSeed) {
     shiftRecorded = false;
+    shiftEntryId = '';
+    shiftVaultState = 'idle';
+    if (drillMode === 'weak' && window.GAME_RULES.countWeakItems(loadWeakness(), getPack()).matchingItems <= 0) {
+      drillMode = '';
+    }
     syncRuleBootGlobals();
     const seed = newSeed || ((Number(params.get('seed')) || 1) + Math.floor(Math.random() * 9000));
     K.api.reset(seed);
@@ -653,8 +807,11 @@
 
   function switchLanguage(nextLang) {
     shiftRecorded = false;
+    shiftEntryId = '';
+    shiftVaultState = 'idle';
     activeLang = nextLang;
     lockedWave = -1;
+    drillMode = '';
     prefs = loadPrefs();
     savedProgress = loadProgress();
     try {
@@ -737,13 +894,27 @@
     const pill = e.target.closest('.wave-pill');
     if (!pill) return;
     userHasInteracted = true;
-    lockedWave = Number(pill.dataset.wave);
+    if (pill.dataset.wave === 'weak') {
+      drillMode = 'weak';
+      lockedWave = -1;
+    } else {
+      drillMode = '';
+      lockedWave = Number(pill.dataset.wave);
+    }
     AUDIO.playSfx('click');
     restartGame();
   });
 
   el.retryBtn.addEventListener('click', () => { userHasInteracted = true; AUDIO.playSfx('click'); restartGame(); });
   el.endRetry.addEventListener('click', () => { userHasInteracted = true; AUDIO.playSfx('click'); restartGame(); });
+  if (el.endDrillWeak) el.endDrillWeak.addEventListener('click', () => {
+    userHasInteracted = true;
+    drillMode = 'weak';
+    lockedWave = -1;
+    AUDIO.playSfx('click');
+    restartGame();
+  });
+  if (el.endSaveVault) el.endSaveVault.addEventListener('click', () => { userHasInteracted = true; saveToObsidianVault(); });
   if (el.endCopy) el.endCopy.addEventListener('click', () => { userHasInteracted = true; copyObsidianSummary(); });
 
   el.pauseBtn.addEventListener('click', () => {
@@ -844,7 +1015,11 @@
         setTimeout(() => speakCurrent(1.0, false), 320);
       }
     } else {
-      if (ev === 'reset') shiftRecorded = false;
+      if (ev === 'reset') {
+        shiftRecorded = false;
+        shiftEntryId = '';
+        shiftVaultState = 'idle';
+      }
       renderAll();
     }
   });
@@ -861,6 +1036,10 @@
   const initialSeed = Number(params.get('seed')) || 1;
   K.api.reset(initialSeed);
   renderAll();
+  if (vaultApiSupported) {
+    window.addEventListener('online', () => { flushPendingVaultLogs(); });
+    setTimeout(() => { flushPendingVaultLogs(); }, 400);
+  }
 
   window.__GA__ = K.api;
   window.__GA_ART_STAGE__ = () => {
