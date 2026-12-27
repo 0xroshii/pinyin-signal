@@ -1,0 +1,16 @@
+{
+  "name": "Pinyin Signal — Mandarin Pinyin & Thai Tones",
+  "short_name": "Pinyin Signal",
+  "description": "Interactive 6-wave acoustic signal-desk game teaching Mandarin Pinyin + 4 tones and switchable Thai 5 tones + starter script from scratch.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b1d24",
+  "theme_color": "#0b1d24",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

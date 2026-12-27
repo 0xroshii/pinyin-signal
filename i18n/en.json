@@ -1,0 +1,23 @@
+{
+  "title": "Pinyin Signal",
+  "subtitle": "Acoustic Tone Desk",
+  "goal.start": "Match {goal} spoken tones to clear your shift.",
+  "goal.wave": "Wave {wave}: {title} ({decoded}/{goal})",
+  "hud.decoded": "Decoded",
+  "hud.integrity": "Signal",
+  "hud.streak": "Streak",
+  "hud.warning": "Low signal!",
+  "action.play": "Play 1.0x",
+  "action.slow": "Slow 0.65x",
+  "action.forge": "Transmit Signal",
+  "action.retry": "New Shift",
+  "action.guide": "Soundboard",
+  "action.englishOn": "English: ON",
+  "action.englishOff": "English: OFF",
+  "operator.ready": "Listen and tap the matching tone card.",
+  "operator.hit": "Locked in! Keep decoding the next signal.",
+  "operator.streak": "Hot streak! Your ear is locked on.",
+  "operator.miss": "Missed! Check the mouth tip below.",
+  "ending.won": "Shift cleared! You decoded all signals.",
+  "ending.lost": "Signal lost. Check the Soundboard and try again."
+}

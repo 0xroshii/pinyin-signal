@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-ga-flow="off" data-ga-turn="signal" data-ga-state="playing">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title data-i18n="title">Pinyin Signal</title>
+<meta name="theme-color" content="#0b1d24" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" href="icon.png" />
+<link rel="apple-touch-icon" href="icon.png" />
+<link rel="stylesheet" href="style-pack/entry.css" data-ga-style />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body data-lang="zh-CN" data-en="1" data-script="1">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8z"/></symbol>
+  <symbol id="slow" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 8 4-3m2-3 2-2"/></symbol>
+  <symbol id="pitch" viewBox="0 0 24 24"><path d="M1 12h3c3 0 3-9 6-9s2 18 6 18 2-9 7-9"/></symbol>
+  <symbol id="skip" viewBox="0 0 24 24"><path d="M5 5v14l11-7zM19 5v14"/></symbol>
+  <symbol id="guide" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+  <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+  <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+  <symbol id="pause-icon" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+  <symbol id="switch" viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+</svg>
+<div id="world" data-ga-world-surface><img id="backdrop" alt="" /></div>
+<div id="app-shell">
+  <header id="hud" class="band top" data-ga-hud>
+    <div class="brand">
+      <img id="brand-emblem" class="brand-emblem" alt="Pinyin Signal emblem" width="44" height="44" />
+      <div class="brand-copy">
+        <h1 id="brand-title" data-ga-copy="title" data-i18n="title">Pinyin Signal</h1>
+        <p id="brand-sub" data-ga-copy="subtitle" data-i18n="subtitle">Late-Night Acoustic Decoder Desk</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="lang-switch" class="ctrl-btn lang-btn" type="button" aria-label="Switch language between Mandarin and Thai">中文 Pinyin</button>
+      <button id="en-toggle" class="ctrl-btn" type="button" aria-pressed="true">EN: ON</button>
+      <button id="script-toggle" class="ctrl-btn" type="button" aria-pressed="true">汉字</button>
+      <button id="guide-btn" class="ctrl-btn accent-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#guide"/></svg><span data-i18n="action.guide">Soundboard</span></button>
+      <button id="mute-btn" class="ctrl-btn icon-btn" type="button" aria-pressed="false" aria-label="Toggle audio mute"><svg class="icon" aria-hidden="true"><use href="#sound"/></svg></button>
+    </div>
+  </header>
+
+  <div class="cabinet">
+    <nav id="wave-bar" class="wave-bar" aria-label="Wave selector"></nav>
+
+    <main id="desk" class="desk" data-ga-world data-ga-world-surface data-ga-art-stage>
+      <section id="receiver" class="receiver" data-ga-world-surface aria-label="Incoming voice signal">
+        <div class="signal-center">
+          <div class="signal-meta">
+            <span id="wave-badge" class="wave-badge">WAVE 1</span>
+            <span id="wave-title" class="wave-title">4 Tones + Neutral</span>
+            <span id="weak-badge" class="weak-badge" hidden>Review</span>
+          </div>
+          <p id="goal" class="goal-line" data-ga-goal>Listen closely and lock onto the tone curve.</p>
+          <div id="prompt-clue" class="prompt-clue"></div>
+          <div class="audio-row">
+            <button id="play-normal" class="audio-btn primary" type="button"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Play <small>1.0×</small></button>
+            <button id="play-slow" class="audio-btn secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#slow"/></svg>Slow <small>0.65×</small></button>
+            <button id="play-contour" class="audio-btn ghost" type="button" aria-label="Play musical tone pitch contour"><svg class="icon" aria-hidden="true"><use href="#pitch"/></svg>Tone cue</button>
+            <button id="skip-btn" class="audio-btn ghost" type="button" data-ga-action="pass" aria-label="Skip signal and reveal tip"><svg class="icon" aria-hidden="true"><use href="#skip"/></svg><span>Skip</span></button>
+          </div>
+        </div>
+
+        <div class="instrument">
+          <div class="scope">
+            <canvas id="stage" aria-label="Signal waveform and pitch contour"></canvas>
+            <div class="scope-labels" aria-hidden="true"><span>Signal</span><span>Pitch</span></div>
+          </div>
+          <div class="tone-legend-mini" id="tone-legend" aria-label="Tone color key"></div>
+        </div>
+      </section>
+
+      <section id="pad-area" class="pad-area" data-ga-world-surface aria-label="Decoder controls"></section>
+
+      <section id="feedback-bar" class="feedback-bar" data-ga-world-surface data-ga-feedback aria-live="polite">
+        <div class="operator-wrap" id="operator-card" data-ga-actor="operator">
+          <img id="operator-img" alt="Acoustic desk operator" width="72" height="72" />
+          <span id="operator-ring" class="operator-ring" aria-hidden="true"></span>
+        </div>
+
+        <div id="feedback-content" class="feedback-content">Tap ▶ Play (or press Space) to hear the incoming transmission, then pick the matching pad.</div>
+      </section>
+    </main>
+
+    <footer class="band bottom">
+      <div class="meters" aria-label="Session telemetry">
+        <div class="meter-pill" id="meter-decoded" data-ga-meter="score" data-ga-min="0" data-ga-max="12">
+          <span class="meter-label" data-ga-meter-label data-i18n="hud.decoded">Decoded</span>
+          <strong id="decoded-val">0/12</strong>
+        </div>
+        <div class="meter-pill" id="meter-integrity" data-ga-meter="integrity" data-ga-min="0" data-ga-max="4">
+          <span class="meter-label" data-i18n="hud.integrity">Signal</span>
+          <span id="integrity-pips" class="pips" aria-label="Signal integrity"></span>
+          <span id="warning" data-ga-warning hidden data-i18n="hud.warning">Low signal!</span>
+        </div>
+        <div class="meter-pill" id="meter-streak">
+          <span class="meter-label" data-i18n="hud.streak">Streak</span>
+          <strong id="streak-val">0</strong>
+        </div>
+      </div>
+
+      <div class="footer-left">
+        <span id="score-readout" class="score-chip">Score: 0</span>
+        <span id="kbd-hint" class="kbd-hint">Space Play · S Slow · 1–4 Pick · G Guide</span>
+      </div>
+      <div id="hud-actions" class="footer-actions">
+        <button id="retry-btn" class="ctrl-btn" type="button" data-ga-ui="restart"><svg class="icon" aria-hidden="true"><use href="#reset"/></svg><span data-i18n="action.retry">New Shift</span></button>
+        <button id="pause" class="ctrl-btn" type="button" data-ga-ui="pause"><svg class="icon" aria-hidden="true"><use href="#pause-icon"/></svg><span>Pause</span></button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<!-- End-of-Shift Summary Overlay -->
+<div id="end-backdrop" class="overlay-backdrop" hidden>
+  <section id="end-panel" class="end-panel" role="dialog" aria-modal="true" aria-labelledby="end-title">
+    <img id="end-keyart" class="end-keyart" alt="Acoustic decoder desk key art" width="320" height="180" />
+    <h2 id="end-title">Shift Cleared!</h2>
+    <p id="result" class="end-summary"></p>
+    <div id="end-stats" class="end-stats"></div>
+    <div id="end-weak" class="end-weak"></div>
+    <div class="end-actions">
+      <button id="end-retry" class="audio-btn primary" type="button" data-ga-ui="restart">New Shift</button>
+      <button id="end-guide" class="audio-btn secondary" type="button">Review Soundboard</button>
+    </div>
+    <section data-ga-history-container hidden></section>
+  </section>
+</div>
+
+<!-- Interactive Soundboard & Cheat Sheet Dialog -->
+<dialog id="soundboard-dialog" class="soundboard-dialog" aria-labelledby="sb-title">
+  <div class="sb-head">
+    <div>
+      <h2 id="sb-title">Pinyin Soundboard &amp; Cheat Sheet</h2>
+      <p id="sb-sub" class="sb-sub">Tap a key to hear it. Tone keys also play the pitch contour.</p>
+    </div>
+    <button id="sb-close" class="ctrl-btn icon-btn" type="button" aria-label="Close soundboard"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+  </div>
+  <div class="sb-tabs" role="tablist">
+    <button class="sb-tab" data-tab="tones" role="tab" aria-selected="true" type="button">Tones</button>
+    <button class="sb-tab" data-tab="traps" role="tab" aria-selected="false" type="button">Liar Consonants</button>
+    <button class="sb-tab" data-tab="rules" role="tab" aria-selected="false" type="button">Finals &amp; Rules</button>
+  </div>
+  <div id="sb-body" class="sb-body" role="tabpanel"></div>
+</dialog>
+
+<div class="ga-toast" id="ceremony" aria-live="polite"></div>
+
+<script src="ga-kernel.js"></script>
+<script src="data-zh.js"></script>
+<script src="data-th.js"></script>
+<script src="audio.js"></script>
+<script src="rules.js"></script>
+<script src="i18n.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

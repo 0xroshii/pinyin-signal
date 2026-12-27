@@ -1,0 +1,23 @@
+{
+  "title": "拼音电台",
+  "subtitle": "深夜声学解码台",
+  "goal.start": "在信号归零前完成 {goal} 道声调与拼音解码。",
+  "goal.wave": "第 {wave} 波：{title}（{decoded}/{goal}）",
+  "hud.decoded": "已解码",
+  "hud.integrity": "信号",
+  "hud.streak": "连击",
+  "hud.warning": "信号微弱",
+  "action.play": "正常 1.0x",
+  "action.slow": "慢速 0.65x",
+  "action.forge": "发送拼读",
+  "action.retry": "再来一局",
+  "action.guide": "速查音板",
+  "action.englishOn": "英文释义：开",
+  "action.englishOff": "英文释义：关",
+  "operator.ready": "仔细听声调曲线，锁定正确读音。",
+  "operator.hit": "解码成功，信号清晰！",
+  "operator.streak": "连续命中，耳感在线！",
+  "operator.miss": "信号偏差，看看下方的口型提示。",
+  "ending.won": "本轮值守完成！所有声学信号解码成功。",
+  "ending.lost": "信号中断。打开速查音板复习后重新值守。"
+}

@@ -1,0 +1,371 @@
+// Pinyin Signal — Pure Deterministic Game Rules (Mandarin zh-CN & Thai th-TH)
+// Zero DOM, zero Math.random, zero Date: uses only S and kernel tools t.
+(function (root) {
+  const WAVE_ORDER = ['tones', 'liars', 'triplets', 'finals', 'forge', 'street'];
+
+  // Compact standalone fallback so headless ga Node runners work even if data-*.js are not preloaded
+  const FALLBACK_ITEMS = {
+    tones: [
+      { id: 'fb-t1', speak: '妈', py: 'mā', segs: [['mā', 1]], hz: '妈', en: 'mom', tone: 1, trap: 'tone-1',
+        choices: [{ py: 'mā', hz: '妈', en: 'mom', t: 1 }, { py: 'má', hz: '麻', en: 'numb', t: 2 }, { py: 'mǎ', hz: '马', en: 'horse', t: 3 }, { py: 'mà', hz: '骂', en: 'scold', t: 4 }],
+        tip: 'High steady 1st tone.' },
+      { id: 'fb-t2', speak: '马', py: 'mǎ', segs: [['mǎ', 3]], hz: '马', en: 'horse', tone: 3, trap: 'tone-3',
+        choices: [{ py: 'mā', hz: '妈', en: 'mom', t: 1 }, { py: 'má', hz: '麻', en: 'numb', t: 2 }, { py: 'mǎ', hz: '马', en: 'horse', t: 3 }, { py: 'mà', hz: '骂', en: 'scold', t: 4 }],
+        tip: 'Low dipping 3rd tone.' }
+    ],
+    liars: [
+      { id: 'fb-l1', speak: '七', py: 'qī', segs: [['qī', 1]], hz: '七', en: 'seven', tone: 1, trap: 'liar-q',
+        choices: [{ py: 'qī', hz: '七', en: 'seven', t: 1 }, { py: 'kī', hz: '—', en: 'guess', t: 1 }, { py: 'chī', hz: '吃', en: 'eat', t: 1 }, { py: 'xī', hz: '西', en: 'west', t: 1 }],
+        tip: 'Q is smiling puffy ch.' }
+    ],
+    triplets: [
+      { id: 'fb-tr1', speak: '吃', py: 'chī', segs: [['chī', 1]], hz: '吃', en: 'eat', tone: 1, trap: 'retroflex',
+        choices: [{ py: 'chī', hz: '吃', en: 'eat', t: 1 }, { py: 'qī', hz: '七', en: 'seven', t: 1 }, { py: 'zhī', hz: '知', en: 'know', t: 1 }, { py: 'shī', hz: '师', en: 'teacher', t: 1 }],
+        tip: 'Curled tongue ch.' }
+    ],
+    finals: [
+      { id: 'fb-f1', speak: '去', py: 'qù', segs: [['qù', 4]], hz: '去', en: 'go', tone: 4, trap: 'jqxy-dotdrop',
+        choices: [{ py: 'qù', hz: '去', en: 'go', t: 4 }, { py: 'chù', hz: '处', en: 'place', t: 4 }, { py: 'qì', hz: '气', en: 'air', t: 4 }, { py: 'xù', hz: '续', en: 'continue', t: 4 }],
+        tip: 'After j/q/x/y, u is ü.' }
+    ],
+    forge: [
+      { id: 'fb-fg1', speak: '七', py: 'qī', segs: [['qī', 1]], hz: '七', en: 'seven', tone: 1, trap: 'forge-q',
+        initial: 'q', final: 'i', initOpts: ['q', 'x', 'ch', 'j'], finalOpts: ['i', 'u', 'ai', 'ao'], toneOpts: [1, 2, 3, 4],
+        tip: 'q + i + 1st tone = qī.' }
+    ],
+    street: [
+      { id: 'fb-st1', speak: '谢谢', py: 'xièxie', segs: [['xiè', 4], ['xie', 5]], hz: '谢谢', en: 'thank you', tone: 4, trap: 'liar-x',
+        choices: [{ py: 'xièxie', hz: '谢谢', en: 'thank you', t: 4 }, { py: 'shèshè', hz: '射射', en: 'curled', t: 4 }, { py: 'qièqie', hz: '切切', en: 'puffy', t: 4 }, { py: 'jièjie', hz: '借借', en: 'smile j', t: 4 }],
+        tip: 'Smiling x + neutral second syllable.' }
+    ]
+  };
+
+  function getPack(lang) {
+    const packs = root.PINYIN_PACKS || {};
+    if (packs[lang]) return packs[lang];
+    if (packs['zh-CN']) return packs['zh-CN'];
+    return { lang: 'zh-CN', items: FALLBACK_ITEMS, waves: WAVE_ORDER.map((id, i) => ({ id, num: i + 1, mode: id === 'forge' ? 'forge' : 'choice' })) };
+  }
+
+  function seededShuffle(arr, rng) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      const tmp = out[i]; out[i] = out[j]; out[j] = tmp;
+    }
+    return out;
+  }
+
+  function buildRound(S, waveIdx, rng) {
+    const pack = getPack(S.lang);
+    const waveId = WAVE_ORDER[waveIdx % WAVE_ORDER.length];
+    const pool = (pack.items && pack.items[waveId]) || FALLBACK_ITEMS[waveId];
+    const weaknesses = S.weaknesses || {};
+
+    // Weighted selection: items whose trap or id has higher miss weight resurface more often
+    const weighted = [];
+    for (const item of pool) {
+      const w = 1 + Math.min(4, Number(weaknesses[item.id] || 0) + Number(weaknesses[item.trap] || 0));
+      const penalty = S.lastItemId === item.id ? 0 : 1;
+      const copies = Math.max(1, penalty ? w : 1);
+      for (let c = 0; c < copies; c++) weighted.push(item);
+    }
+    const item = weighted[rng.int(0, weighted.length - 1)] || pool[0];
+    S.lastItemId = item.id;
+
+    if (waveId === 'forge' && !S.envChoiceOnly) {
+      const initOpts = seededShuffle(item.initOpts, rng);
+      const finalOpts = seededShuffle(item.finalOpts, rng);
+      const toneOpts = item.toneOpts.slice();
+      return {
+        waveId, waveIdx, mode: 'forge', item,
+        initOpts, finalOpts, toneOpts,
+        correctInitIdx: initOpts.indexOf(item.initial),
+        correctFinalIdx: finalOpts.indexOf(item.final),
+        correctToneIdx: toneOpts.indexOf(item.tone),
+        selInit: -1, selFinal: -1, selTone: -1,
+        choices: [], correctIdx: 0
+      };
+    }
+
+    // Choice mode (waves 1-4, 6, or env fallback)
+    const rawList = item.choices || [
+      { py: item.py, hz: item.hz, en: item.en, t: item.tone },
+      { py: item.py + '?', hz: '—', en: 'alt 1', t: ((item.tone) % 4) + 1 },
+      { py: item.py + '!', hz: '—', en: 'alt 2', t: ((item.tone + 1) % 4) + 1 },
+      { py: item.py + '~', hz: '—', en: 'alt 3', t: ((item.tone + 2) % 4) + 1 }
+    ];
+    const exactMatchIdx = rawList.findIndex((c) => c.py === item.py);
+    const correctOrigIdx = exactMatchIdx >= 0 ? exactMatchIdx : 0;
+    const rawChoices = rawList.map((c, idx) => ({ ...c, isCorrect: idx === correctOrigIdx }));
+
+    const choices = seededShuffle(rawChoices, rng);
+    const correctIdx = choices.findIndex((c) => c.isCorrect);
+    return {
+      waveId, waveIdx, mode: 'choice', item,
+      choices, correctIdx,
+      initOpts: [], finalOpts: [], toneOpts: [],
+      selInit: -1, selFinal: -1, selTone: -1
+    };
+  }
+
+  function makeSimpleRng(seedVal) {
+    let s = (Number(seedVal) || 1) >>> 0;
+    return {
+      int(lo, hi) {
+        // Mulberry32: well-distributed across all bit positions (avoids LCG low-bit periodicity)
+        s = (s + 0x6D2B79F5) >>> 0;
+        let z = Math.imul(s ^ (s >>> 15), 1 | s);
+        z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z;
+        const u = ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+        const span = Math.max(1, hi - lo + 1);
+        return lo + Math.floor(u * span);
+      },
+      state() { return s; }
+    };
+  }
+
+  function nextWaveForProgress(S) {
+    if (S.lockedWave >= 0) return S.lockedWave;
+    // Campaign advances wave every 2 decoded signals across all 6 waves (12 total)
+    return Math.min(WAVE_ORDER.length - 1, Math.floor(S.decoded / S.perWave));
+  }
+
+  function advanceRound(S) {
+    const rng = makeSimpleRng(S._prng);
+    const wIdx = nextWaveForProgress(S);
+    S.waveIdx = wIdx;
+    S.round = buildRound(S, wIdx, rng);
+    S._prng = rng.state();
+  }
+
+  window.GAME_RULES = {
+    init(seed, t) {
+      const lang = (typeof root.__PINYIN_LANG__ === 'string' && root.__PINYIN_LANG__) || 'zh-CN';
+      const lockedWave = (typeof root.__PINYIN_WAVE__ === 'number') ? root.__PINYIN_WAVE__ : -1;
+      const weaknesses = (root.__PINYIN_WEAKNESS__ && typeof root.__PINYIN_WEAKNESS__ === 'object') ? { ...root.__PINYIN_WEAKNESS__ } : {};
+      const prngStart = ((seed || 1) ^ (t ? t.int(1, 999999) : 1337)) >>> 0;
+      const S = {
+        lang,
+        lockedWave,
+        weaknesses,
+        envChoiceOnly: false,
+        turn: 0,
+        attempts: 0,
+        maxAttempts: 24,
+        decoded: 0,
+        goal: lockedWave >= 0 ? 6 : 12,
+        perWave: 2,
+        integrity: 4,
+        integrityMax: 4,
+        streak: 0,
+        bestStreak: 0,
+        score: 0,
+        waveIdx: lockedWave >= 0 ? lockedWave : 0,
+        lastItemId: null,
+        lastAction: null,
+        lastOutcome: null,
+        lastTip: '',
+        lastRevealed: null,
+        lastForgeDiff: null,
+        events: [],
+        waveMastery: [0, 0, 0, 0, 0, 0],
+        operatorLine: 'operator.ready',
+        _prng: prngStart,
+        round: null
+      };
+      advanceRound(S);
+      return S;
+    },
+
+    actions(S) {
+      if (window.GAME_RULES.status(S) !== 'playing') return [];
+      const r = S.round;
+      if (r.mode === 'forge') {
+        const acts = [];
+        for (let i = 0; i < r.initOpts.length; i++) acts.push({ id: `forge-init-${i}`, at: `forge-init-${i}` });
+        for (let i = 0; i < r.finalOpts.length; i++) acts.push({ id: `forge-final-${i}`, at: `forge-final-${i}` });
+        for (let i = 0; i < r.toneOpts.length; i++) acts.push({ id: `forge-tone-${i}`, at: `forge-tone-${i}` });
+        if (r.selInit >= 0 && r.selFinal >= 0 && r.selTone >= 0) {
+          acts.push({ id: 'forge-submit', at: 'forge-submit' });
+        }
+        acts.push({ id: 'pass', at: 'skip-btn', idle: true });
+        return acts;
+      }
+      const choiceActs = r.choices.map((_, idx) => ({ id: `pick-${idx}`, at: `pad-${idx}` }));
+      choiceActs.push({ id: 'pass', at: 'skip-btn', idle: true });
+      return choiceActs;
+    },
+
+    apply(S, a) {
+      S.events = [];
+      S.lastAction = a.id;
+      const r = S.round;
+      if (!r) return;
+
+      // Forge slot selection (does not consume a turn)
+      if (a.id.startsWith('forge-init-')) {
+        r.selInit = Number(a.id.slice('forge-init-'.length));
+        S.events.push({ kind: 'slot', slot: 'init', idx: r.selInit });
+        return;
+      }
+      if (a.id.startsWith('forge-final-')) {
+        r.selFinal = Number(a.id.slice('forge-final-'.length));
+        S.events.push({ kind: 'slot', slot: 'final', idx: r.selFinal });
+        return;
+      }
+      if (a.id.startsWith('forge-tone-')) {
+        r.selTone = Number(a.id.slice('forge-tone-'.length));
+        S.events.push({ kind: 'slot', slot: 'tone', idx: r.selTone });
+        return;
+      }
+
+      // Commit an answer (choice pick or forge-submit); ga-kernel owns S.turn
+      S.attempts += 1;
+      let correct = false;
+      let pickedPy = '';
+      S.lastForgeDiff = null;
+
+      if (a.id === 'forge-submit') {
+        const initOk = r.selInit === r.correctInitIdx;
+        const finalOk = r.selFinal === r.correctFinalIdx;
+        const toneOk = r.selTone === r.correctToneIdx;
+        correct = initOk && finalOk && toneOk;
+        S.lastForgeDiff = { initOk, finalOk, toneOk };
+        pickedPy = `${r.initOpts[r.selInit] || ''}${r.finalOpts[r.selFinal] || ''} (T${r.toneOpts[r.selTone] || ''})`;
+      } else if (a.id === 'pass') {
+        correct = false;
+        pickedPy = '—';
+      } else if (a.id.startsWith('pick-')) {
+        const idx = Number(a.id.slice(5));
+        correct = idx === r.correctIdx;
+        pickedPy = r.choices[idx] ? r.choices[idx].py : '';
+      }
+
+      const prevWave = S.waveIdx;
+      S.lastTip = r.item.tip;
+      S.lastRevealed = {
+        id: r.item.id,
+        py: r.item.py,
+        hz: r.item.hz,
+        en: r.item.en,
+        tone: r.item.tone,
+        trap: r.item.trap,
+        pickedPy,
+        correct
+      };
+
+      if (correct) {
+        S.decoded += 1;
+        S.streak += 1;
+        if (S.streak > S.bestStreak) S.bestStreak = S.streak;
+        S.score += 100 + Math.min(50, (S.streak - 1) * 10);
+        S.waveMastery[S.waveIdx] = (S.waveMastery[S.waveIdx] || 0) + 1;
+        S.lastOutcome = 'hit';
+        S.operatorLine = S.streak >= 3 ? 'operator.streak' : 'operator.hit';
+        S.events.push({ kind: 'hit', at: a.at || 'desk', tone: r.item.tone, py: r.item.py });
+      } else {
+        S.integrity = Math.max(0, S.integrity - 1);
+        S.streak = 0;
+        S.weaknesses[r.item.id] = (S.weaknesses[r.item.id] || 0) + 1;
+        if (r.item.trap) S.weaknesses[r.item.trap] = (S.weaknesses[r.item.trap] || 0) + 1;
+        S.lastOutcome = 'miss';
+        S.operatorLine = 'operator.miss';
+        S.events.push({ kind: 'miss', at: a.at || 'desk', trap: r.item.trap, itemId: r.item.id });
+      }
+
+      if (window.GAME_RULES.status(S) === 'playing') {
+        advanceRound(S);
+        if (S.waveIdx !== prevWave) {
+          S.events.push({ kind: 'waveUp', waveIdx: S.waveIdx });
+        }
+      }
+    },
+
+    status(S) {
+      if (S.decoded >= S.goal) return 'won';
+      if (S.integrity <= 0 || S.attempts >= S.maxAttempts) return 'lost';
+      return 'playing';
+    },
+
+    phase(S) {
+      if (S.waveIdx <= 1) return 'tones';
+      if (S.waveIdx <= 3) return 'traps';
+      return 'mastery';
+    },
+
+    progress(S) {
+      return Math.max(0, Math.min(1, S.decoded / Math.max(1, S.goal)));
+    },
+
+    pressure(S) {
+      return Math.max(0, Math.min(1, 1 - (S.integrity / Math.max(1, S.integrityMax))));
+    },
+
+    tags(S, a) {
+      const r = S.round;
+      if (!r) return [];
+      if (a.id.startsWith('pick-')) {
+        const idx = Number(a.id.slice(5));
+        return [idx === r.correctIdx ? 'K1:follow' : 'K1:violate'];
+      }
+      if (a.id === 'pass') return ['K1:violate'];
+      if (a.id === 'forge-submit') {
+        const ok = r.selInit === r.correctInitIdx && r.selFinal === r.correctFinalIdx && r.selTone === r.correctToneIdx;
+        return [ok ? 'K1:follow' : 'K1:violate'];
+      }
+      return [];
+    },
+
+    env: {
+      observe(S) {
+        const r = S.round || {};
+        return {
+          phase: window.GAME_RULES.phase(S),
+          waveIdx: S.waveIdx,
+          turn: S.turn,
+          decoded: S.decoded,
+          goal: S.goal,
+          integrity: S.integrity,
+          streak: S.streak,
+          mode: r.mode || 'choice',
+          targetTone: r.item ? r.item.tone : 1,
+          correctIdx: r.mode === 'choice' ? r.correctIdx : -1,
+          correctInitIdx: r.mode === 'forge' ? r.correctInitIdx : -1,
+          correctFinalIdx: r.mode === 'forge' ? r.correctFinalIdx : -1,
+          correctToneIdx: r.mode === 'forge' ? r.correctToneIdx : -1,
+          selInit: r.selInit ?? -1,
+          selFinal: r.selFinal ?? -1,
+          selTone: r.selTone ?? -1
+        };
+      },
+      task({ difficulty }) {
+        return {
+          goal: [6, 10, 12][difficulty - 1] || 10,
+          integrity: [4, 3, 3][difficulty - 1] || 3,
+          maxTurns: [14, 18, 22][difficulty - 1] || 18
+        };
+      },
+      setup(S, task) {
+        const spec = (task && task.spec) ? task.spec : (task || {});
+        S.goal = spec.goal || 10;
+        S.integrity = spec.integrity || 3;
+        S.integrityMax = S.integrity;
+        S.maxAttempts = spec.maxTurns || 18;
+        S.envChoiceOnly = true;
+        S.lockedWave = -1;
+        advanceRound(S);
+      },
+      verify(S) {
+        const outcome = window.GAME_RULES.status(S);
+        return { success: outcome === 'won', outcome, score: S.score };
+      },
+      counterfactual(S) {
+        return [
+          { ...S, seed: (S.seed ^ 1) >>> 0 },
+          { ...S, _prng: (S._prng ^ 0x5a5a5a5a) >>> 0 }
+        ];
+      }
+    }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
