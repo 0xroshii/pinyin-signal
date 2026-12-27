@@ -152,6 +152,9 @@
         envChoiceOnly: false,
         turn: 0,
         attempts: 0,
+        misses: 0,
+        skips: 0,
+        shiftMisses: [],
         maxAttempts: 24,
         decoded: 0,
         goal: lockedWave >= 0 ? 6 : 12,
@@ -267,6 +270,20 @@
       } else {
         S.integrity = Math.max(0, S.integrity - 1);
         S.streak = 0;
+        S.misses = (S.misses || 0) + 1;
+        if (a.id === 'pass') S.skips = (S.skips || 0) + 1;
+        if (!Array.isArray(S.shiftMisses)) S.shiftMisses = [];
+        S.shiftMisses.push({
+          id: r.item.id,
+          py: r.item.py,
+          hz: r.item.hz || '',
+          en: r.item.en || '',
+          tone: r.item.tone || 0,
+          trap: r.item.trap || '',
+          pickedPy,
+          waveIdx: S.waveIdx,
+          skipped: a.id === 'pass'
+        });
         S.weaknesses[r.item.id] = (S.weaknesses[r.item.id] || 0) + 1;
         if (r.item.trap) S.weaknesses[r.item.trap] = (S.weaknesses[r.item.trap] || 0) + 1;
         S.lastOutcome = 'miss';
@@ -367,5 +384,107 @@
         ];
       }
     }
+  };
+
+  function buildItemIndex(pack) {
+    const idx = {};
+    const groups = (pack && pack.items) || FALLBACK_ITEMS;
+    for (const list of Object.values(groups)) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (item && item.id) idx[item.id] = item;
+      }
+    }
+    return idx;
+  }
+
+  function formatItemLabel(item) {
+    if (!item) return '';
+    const hz = item.hz && item.hz !== '—' ? ` ${item.hz}` : '';
+    const en = item.en ? ` (${item.en})` : '';
+    return `${item.py}${hz}${en}`;
+  }
+
+  function localIsoDate() {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  // Resolve a weakness key (item id or trap slug) into a human-readable label.
+  window.GAME_RULES.resolveWeakLabel = (key, pack) => {
+    const item = buildItemIndex(pack || getPack('zh-CN'))[key];
+    return item ? formatItemLabel(item) : key;
+  };
+
+  // One Obsidian Markdown block for a practice log. Not part of pure rules: date may be passed in.
+  window.GAME_RULES.formatObsidianSummary = (S, pack, opts = {}) => {
+    const activePack = pack || getPack(S.lang);
+    const date = opts.date || localIsoDate();
+    const isThai = (S.lang || activePack.lang) === 'th-TH';
+    const langLabel = isThai ? 'Thai' : 'Mandarin';
+    const gameTitle = isThai ? 'Thai Signal: Thai' : 'Pinyin Signal: Mandarin';
+    const waves = activePack.waves || [];
+    const scope = S.lockedWave >= 0
+      ? (() => {
+          const wm = waves[S.lockedWave];
+          return wm ? `Wave ${wm.num}: ${wm.title}` : `Wave ${S.lockedWave + 1}`;
+        })()
+      : 'Full 6-Wave Shift';
+    const status = window.GAME_RULES.status(S);
+    const outcome = status === 'won' ? 'Shift Cleared' : status === 'lost' ? 'Signal Lost' : 'In Progress';
+    const attempts = Math.max(0, Number(S.attempts || 0));
+    const decoded = Math.max(0, Number(S.decoded || 0));
+    const accuracy = attempts > 0 ? Math.round((100 * decoded) / attempts) : 0;
+    const waveBreakdown = (S.waveMastery || [])
+      .map((count, i) => (count > 0 ? `${(waves[i] && waves[i].short) || `W${i + 1}`} ${count}` : null))
+      .filter(Boolean);
+    const itemIndex = buildItemIndex(activePack);
+    const shiftMisses = Array.isArray(S.shiftMisses) ? S.shiftMisses : [];
+    const missLines = shiftMisses.map((m) => {
+      const hz = m.hz && m.hz !== '—' ? ` ${m.hz}` : '';
+      const en = m.en ? ` (${m.en})` : '';
+      const detail = m.skipped ? 'skipped' : (m.pickedPy ? `picked \`${m.pickedPy}\`` : 'missed');
+      const trap = m.trap ? ` [\`${m.trap}\`]` : '';
+      return `\`${m.py}\`${hz}${en} — ${detail}${trap}`;
+    });
+
+    const weakMap = opts.weaknesses || S.weaknesses || {};
+    const weakTraps = [];
+    const weakItems = [];
+    for (const [k, n] of Object.entries(weakMap)) {
+      const count = Number(n || 0);
+      if (count <= 0) continue;
+      if (itemIndex[k]) weakItems.push([k, count, itemIndex[k]]);
+      else weakTraps.push([k, count]);
+    }
+    weakTraps.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    weakItems.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+
+    const lines = [
+      `- **${date}** · ${gameTitle} · ${scope} · ${outcome} · ${S.integrity}/${S.integrityMax} signal left`,
+      `  - Score **${S.score}** · accuracy **${accuracy}%** (${decoded}/${attempts} attempts) · decoded **${decoded}/${S.goal}** · best streak **${S.bestStreak}**`,
+      `  - Waves decoded: ${waveBreakdown.length ? waveBreakdown.join(', ') : 'none'}`,
+      missLines.length
+        ? `  - Missed this shift: ${missLines.join('; ')}`
+        : '  - Missed this shift: none — clean acoustic sweep'
+    ];
+    if (weakTraps.length) {
+      lines.push(`  - Weak traps (all-time): ${weakTraps.slice(0, 6).map(([k, n]) => `\`${k}\` x${n}`).join('; ')}`);
+    }
+    if (weakItems.length) {
+      lines.push(`  - Weak items (all-time): ${weakItems.slice(0, 6).map(([, n, item]) => `${formatItemLabel(item)} x${n}`).join('; ')}`);
+    }
+    if (!weakTraps.length && !weakItems.length) {
+      lines.push('  - Weak queue (all-time): clear');
+    }
+    if (opts.progress) {
+      const p = opts.progress;
+      const wm = Array.isArray(p.waveMastery) ? p.waveMastery.map((n, i) => `W${i + 1} ${n}`).join(' / ') : '';
+      const shiftsPart = p.shiftsPlayed ? ` · ${p.shiftsPlayed} shifts (${p.shiftsCleared || 0} cleared)` : '';
+      lines.push(`  - Lifetime (${langLabel}): ${p.totalDecoded || 0} decoded${shiftsPart} · best streak ${p.bestStreak || 0}${wm ? ` · ${wm}` : ''}`);
+    }
+    return lines.join('\n');
   };
 })(typeof window !== 'undefined' ? window : globalThis);

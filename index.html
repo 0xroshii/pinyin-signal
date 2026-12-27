@@ -26,6 +26,8 @@
   <symbol id="pause-icon" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
   <symbol id="switch" viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6"/></symbol>
 </svg>
 <div id="world" data-ga-world-surface><img id="backdrop" alt="" /></div>
 <div id="app-shell">
@@ -128,8 +130,10 @@
     <div id="end-weak" class="end-weak"></div>
     <div class="end-actions">
       <button id="end-retry" class="audio-btn primary" type="button" data-ga-ui="restart">New Shift</button>
+      <button id="end-copy" class="audio-btn secondary end-copy-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy for Obsidian</span></button>
       <button id="end-guide" class="audio-btn secondary" type="button">Review Soundboard</button>
     </div>
+    <textarea id="end-copy-fallback" class="copy-fallback" rows="6" readonly hidden aria-label="Obsidian progress summary"></textarea>
     <section data-ga-history-container hidden></section>
   </section>
 </div>

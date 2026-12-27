@@ -58,7 +58,9 @@
     return {
       waveMastery: Array.isArray(p.waveMastery) && p.waveMastery.length === 6 ? p.waveMastery : [0, 0, 0, 0, 0, 0],
       totalDecoded: Number(p.totalDecoded || 0),
-      bestStreak: Number(p.bestStreak || 0)
+      bestStreak: Number(p.bestStreak || 0),
+      shiftsPlayed: Number(p.shiftsPlayed || 0),
+      shiftsCleared: Number(p.shiftsCleared || 0)
     };
   }
   function saveProgress(p) { writeJson(storeKey('progress'), p); }
@@ -108,6 +110,8 @@
     endStats: document.getElementById('end-stats'),
     endWeak: document.getElementById('end-weak'),
     endRetry: document.getElementById('end-retry'),
+    endCopy: document.getElementById('end-copy'),
+    endCopyFallback: document.getElementById('end-copy-fallback'),
     endGuide: document.getElementById('end-guide'),
     sbDialog: document.getElementById('soundboard-dialog'),
     sbTitle: document.getElementById('sb-title'),
@@ -451,23 +455,81 @@
     el.feedbackContent.innerHTML = `${head} <strong data-tone="${rev.tone}">${rev.py}</strong>${scriptChunk}${enChunk} <span class="fb-tip">${S.lastTip}</span>`;
   }
 
+  let shiftRecorded = false;
+  let copyResetTimer = 0;
+
+  function resetCopyButton() {
+    if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = 0; }
+    if (!el.endCopy) return;
+    el.endCopy.classList.remove('copied');
+    el.endCopy.innerHTML = icon('copy') + `<span>${t('action.copyObsidian')}</span>`;
+  }
+
+  async function copyObsidianSummary() {
+    const S = K.api.state();
+    if (!S || !el.endCopy) return;
+    const text = window.GAME_RULES.formatObsidianSummary(S, getPack(), {
+      weaknesses: loadWeakness(),
+      progress: savedProgress
+    });
+    const field = el.endCopyFallback;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied && field) {
+      field.value = text;
+      field.hidden = false;
+      field.focus();
+      field.select();
+      try { field.setSelectionRange(0, field.value.length); } catch (_) {}
+      try {
+        copied = !!document.execCommand('copy');
+      } catch (_) {
+        copied = false;
+      }
+      if (copied) field.hidden = true;
+    }
+    AUDIO.playSfx('click');
+    if (copied) {
+      if (field) field.hidden = true;
+      el.endCopy.classList.add('copied');
+      el.endCopy.innerHTML = icon('check') + `<span>${t('action.copied')}</span>`;
+      toast('Copied for Obsidian — paste into your Practice Log!');
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(resetCopyButton, 2400);
+    } else {
+      toast(t('action.copyBlocked'));
+    }
+  }
+
   function renderEnd(S, status) {
     if (status === 'playing') {
       el.endBackdrop.hidden = true;
+      if (el.endCopyFallback) el.endCopyFallback.hidden = true;
+      resetCopyButton();
       return;
     }
+    const pack = getPack();
+    const acc = S.attempts > 0 ? Math.round((100 * S.decoded) / S.attempts) : 0;
     el.endBackdrop.hidden = false;
     el.endTitle.textContent = status === 'won' ? 'Shift Cleared!' : 'Signal Lost';
     el.result.textContent = t(`ending.${status}`);
     el.endStats.innerHTML = `
       <span class="stat-chip">Decoded: ${S.decoded}/${S.goal}</span>
+      <span class="stat-chip">Accuracy: ${acc}%</span>
       <span class="stat-chip">Score: ${S.score}</span>
       <span class="stat-chip">Best Streak: ${S.bestStreak}</span>
     `;
-    const weakEntries = Object.entries(loadWeakness()).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const weakEntries = Object.entries(loadWeakness()).sort((a, b) => b[1] - a[1]).slice(0, 4);
     el.endWeak.textContent = weakEntries.length
-      ? `Traps queued for review: ${weakEntries.map(([k, n]) => `${k} (${n}x)`).join(', ')}`
+      ? `Queued for review: ${weakEntries.map(([k, n]) => `${window.GAME_RULES.resolveWeakLabel(k, pack)} (${n}x)`).join(', ')}`
       : 'Zero weak traps logged — clean acoustic sweep!';
+    if (el.endCopyFallback) el.endCopyFallback.hidden = true;
+    resetCopyButton();
   }
 
   function renderAll() {
@@ -581,6 +643,7 @@
   }
 
   function restartGame(newSeed) {
+    shiftRecorded = false;
     syncRuleBootGlobals();
     const seed = newSeed || ((Number(params.get('seed')) || 1) + Math.floor(Math.random() * 9000));
     K.api.reset(seed);
@@ -589,6 +652,7 @@
   }
 
   function switchLanguage(nextLang) {
+    shiftRecorded = false;
     activeLang = nextLang;
     lockedWave = -1;
     prefs = loadPrefs();
@@ -680,6 +744,7 @@
 
   el.retryBtn.addEventListener('click', () => { userHasInteracted = true; AUDIO.playSfx('click'); restartGame(); });
   el.endRetry.addEventListener('click', () => { userHasInteracted = true; AUDIO.playSfx('click'); restartGame(); });
+  if (el.endCopy) el.endCopy.addEventListener('click', () => { userHasInteracted = true; copyObsidianSummary(); });
 
   el.pauseBtn.addEventListener('click', () => {
     const isPaused = document.documentElement.dataset.gaState === 'paused';
@@ -738,13 +803,20 @@
           savedProgress.totalDecoded += 1;
           if (S.streak > savedProgress.bestStreak) savedProgress.bestStreak = S.streak;
           saveProgress(savedProgress);
-          // Decay weakness when mastered
+          // Decay item & trap weakness when mastered
           const w = loadWeakness();
+          let wChanged = false;
           if (S.lastRevealed && w[S.lastRevealed.id]) {
             w[S.lastRevealed.id] = Math.max(0, w[S.lastRevealed.id] - 1);
             if (w[S.lastRevealed.id] === 0) delete w[S.lastRevealed.id];
-            saveWeakness(w);
+            wChanged = true;
           }
+          if (S.lastRevealed && S.lastRevealed.trap && w[S.lastRevealed.trap]) {
+            w[S.lastRevealed.trap] = Math.max(0, w[S.lastRevealed.trap] - 1);
+            if (w[S.lastRevealed.trap] === 0) delete w[S.lastRevealed.trap];
+            wChanged = true;
+          }
+          if (wChanged) saveWeakness(w);
         } else if (e.kind === 'miss') {
           pulse('miss', 320);
           AUDIO.playSfx('miss');
@@ -759,11 +831,20 @@
           if (wm) toast(`Wave ${wm.num}: ${wm.title}`);
         }
       }
+      const st = K.api.status();
+      if (st !== 'playing' && !shiftRecorded) {
+        shiftRecorded = true;
+        savedProgress.shiftsPlayed = (savedProgress.shiftsPlayed || 0) + 1;
+        if (st === 'won') savedProgress.shiftsCleared = (savedProgress.shiftsCleared || 0) + 1;
+        saveProgress(savedProgress);
+        try { if (parent !== window) parent.postMessage({ mandarinDone: 'pinyin-signal', lang: activeLang }, '*'); } catch (_) {}
+      }
       renderAll();
-      if (K.api.status() === 'playing' && userHasInteracted && (S.events || []).some((e) => e.kind === 'hit' || e.kind === 'miss')) {
+      if (st === 'playing' && userHasInteracted && (S.events || []).some((e) => e.kind === 'hit' || e.kind === 'miss')) {
         setTimeout(() => speakCurrent(1.0, false), 320);
       }
     } else {
+      if (ev === 'reset') shiftRecorded = false;
       renderAll();
     }
   });
